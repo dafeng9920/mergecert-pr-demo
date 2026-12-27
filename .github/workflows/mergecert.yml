@@ -1,0 +1,37 @@
+{
+  "name": "MergeCert PR check (free preview)",
+  "on": "pull_request",
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "mergecert-pr-check": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "name": "Check out PR head read-only",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "ref": "${{ github.event.pull_request.head.sha }}",
+            "path": "pr-head",
+            "fetch-depth": 0,
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Download and verify pinned MergeCert action",
+          "shell": "bash",
+          "run": "python3 - <<'PY'\nimport hashlib, os, urllib.request\nfrom pathlib import Path\nPINS = {\n    \"action.yml\": (\"https://mergecert.com/downloads/pr-check/1ea5e4daa2ea7ddb714b54bfa849b2db6088be1fdd73211e5ed6a9ae46cd5138/action.yml\", \"1ea5e4daa2ea7ddb714b54bfa849b2db6088be1fdd73211e5ed6a9ae46cd5138\"),\n    \"run_pr_check.py\": (\"https://mergecert.com/downloads/pr-check/ca9ae39bae4c32900111a30a5235ae8ac6e83a05b07facd8f4dc6f2acb8c82f2/run_pr_check.py\", \"ca9ae39bae4c32900111a30a5235ae8ac6e83a05b07facd8f4dc6f2acb8c82f2\"),\n}\nMAX_BYTES = 1024 * 1024\nroot = Path(os.environ[\"GITHUB_WORKSPACE\"]).resolve() / \".mergecert-action\"\nif root.is_symlink() or root.exists(): raise SystemExit(\"refuse\")\nroot.mkdir(mode=0o700)\nclass NoRedirect(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl): return None\nopener = urllib.request.build_opener(NoRedirect)\nfor name, (url, digest) in PINS.items():\n    if not url.startswith(\"https://mergecert.com/downloads/pr-check/\" + digest + \"/\" + name): raise SystemExit(\"pin\")\n    with opener.open(urllib.request.Request(url, method=\"GET\"), timeout=30) as resp:\n        if resp.status != 200 or resp.geturl() != url: raise SystemExit(\"response\")\n        data = resp.read(MAX_BYTES + 1)\n    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != digest: raise SystemExit(\"digest\")\n    with open(root / name, \"xb\") as handle: handle.write(data)\nPY\n"
+        },
+        {
+          "name": "Run MergeCert PR check (free preview)",
+          "uses": "./.mergecert-action",
+          "with": {
+            "repo": "${{ github.workspace }}/pr-head",
+            "authorize": "false"
+          }
+        }
+      ]
+    }
+  }
+}
